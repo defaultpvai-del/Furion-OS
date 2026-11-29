@@ -741,8 +741,7 @@ const DEFAULT_MASTER_DATA = {
         "INFRA":{"Cabo Coaxial (m)":4.50,"Cabo Rede CAT5 (m)":5.80}
     },
     "IMPRESSÃO 3D": {
-        "FILAMENTOS":{"PLA Premium (g)":0.45,"ABS Industrial (g)":0.40},
-        "RESINAS":{"Standard (ml)":0.95}
+        "FILAMENTOS":{"PLA":0,"PETG":0,"ABS":0,"TPU":0}
     },
     "T.I / REDES": {
         "HARDWARE":{"SSD 480GB":395,"SSD 1TB":650},
@@ -751,7 +750,7 @@ const DEFAULT_MASTER_DATA = {
     "ROUTER / LASER":{"SERVIÇOS":{"Corte PVC 10mm":310,"Corte ACM":365}}
 };
 
-const FURION_EXPANSION = {"PPF":{"PROTEÇÃO DE PINTURA":{"TPU transparente brilho":0,"TPU fosco":0,"TPU autorregenerativo":0,"PPF colorido":0},"PROTEÇÃO INTERNA":{"Película para black piano":0,"Película para telas":0}},"INSUFILM":{"AUTOMOTIVO":{"Carbono G5":0,"Carbono G20":0,"Carbono G35":0,"Nanocerâmica G5":0,"Nanocerâmica G20":0,"Nanocerâmica G35":0,"Nanocerâmica G70":0},"RESIDENCIAL / PREDIAL":{"Controle solar neutro":0,"Cerâmica transparente":0,"Segurança PS8":0,"Privacidade blackout":0}},"VISUAL (ADESIVOS/LONAS)":{"ENVELOPAMENTO":{"Vinil cast automotivo":0,"Vinil polimérico":0,"Vinil para móveis":0,"Vinil para geladeiras":0},"LONAS/TECIDOS":{"Lona backlight":0,"Lona frontlight":0}},"CHAPAS E RÍGIDOS":{"ACRÍLICO":{"Cristal 4mm":0,"Cristal 8mm":0},"PVC EXPANDIDO":{"15mm":0,"20mm":0}},"IMPRESSÃO 3D":{"FILAMENTOS":{"PETG":0,"TPU":0,"ASA":0,"PLA Silk":0}}};
+const FURION_EXPANSION = {"PPF":{"PROTEÇÃO DE PINTURA":{"TPU transparente brilho":0,"TPU fosco":0,"TPU autorregenerativo":0,"PPF colorido":0},"PROTEÇÃO INTERNA":{"Película para black piano":0,"Película para telas":0}},"INSUFILM":{"AUTOMOTIVO":{"Carbono G5":0,"Carbono G20":0,"Carbono G35":0,"Nanocerâmica G5":0,"Nanocerâmica G20":0,"Nanocerâmica G35":0,"Nanocerâmica G70":0},"RESIDENCIAL / PREDIAL":{"Controle solar neutro":0,"Cerâmica transparente":0,"Segurança PS8":0,"Privacidade blackout":0}},"VISUAL (ADESIVOS/LONAS)":{"ENVELOPAMENTO":{"Vinil cast automotivo":0,"Vinil polimérico":0,"Vinil para móveis":0,"Vinil para geladeiras":0},"LONAS/TECIDOS":{"Lona backlight":0,"Lona frontlight":0}},"CHAPAS E RÍGIDOS":{"ACRÍLICO":{"Cristal 4mm":0,"Cristal 8mm":0},"PVC EXPANDIDO":{"15mm":0,"20mm":0}},"IMPRESSÃO 3D":{"FILAMENTOS":{"PLA":0,"PETG":0,"ABS":0,"TPU":0}}};
 async function expandFurionCatalog(){
     if(!canManageSettings()) return;
     if(!confirm('Adicionar materiais novos ao catálogo online? Os preços novos começam em R$ 0 e precisam ser configurados.')) return;
@@ -1391,14 +1390,15 @@ function print3dCost(p,grams,hours,qty,base,legacyRate){
  return {material,energy,machine,reserve,finish,total:material+energy+machine+reserve+finish,time};
 }
 const PRINT_FILAMENTS=['PLA','PETG','ABS','TPU'];
+function readFilamentPrices(){try{return JSON.parse(localStorage.getItem('furion_filament_prices_v1')||'{}')||{};}catch(e){return {};}}
 function filamentPrice(name){
- const saved=getStore('furion_filament_prices_v1',{});
+ const saved=readFilamentPrices();
  return saved[name]??'';
 }
 function saveFilamentPrice(button){
  const card=button.closest('.item-card'), name=card.querySelector('[data-print3d="filament"]').value, price=Number(card.querySelector('[data-print3d="kg"]').value);
  if(!name||!(price>0))return alert('Selecione o filamento e informe o valor por kg.');
- const prices=getStore('furion_filament_prices_v1',{});prices[name]=price;setStore('furion_filament_prices_v1',prices);
+ const prices=readFilamentPrices();prices[name]=price;try{localStorage.setItem('furion_filament_prices_v1',JSON.stringify(prices));}catch(e){return alert('Não foi possível salvar neste dispositivo.');}
  button.textContent='Preço salvo neste dispositivo';
 }
 function readPrint3d(card){
@@ -1459,6 +1459,10 @@ function addRow(category=activeCat, data=null){
     });
 
     if(is3d){
+        card.querySelector('.sel-grp').hidden=true;
+        card.querySelector('.sel-mat').hidden=true;
+        card.querySelector('.sel-grp').style.display='none';
+        card.querySelector('.sel-mat').style.display='none';
         const selector=card.querySelector('[data-print3d="filament"]');
         selector.addEventListener('change',()=>{
             card.querySelector('[data-print3d="kg"]').value=filamentPrice(selector.value);
@@ -1569,8 +1573,8 @@ function collectItems(){
     return [...document.querySelectorAll('.item-card')].map(card=>({
         print3d:readPrint3d(card),
         category:card.dataset.category,
-        group:card.querySelector('.sel-grp')?.value||'',
-        material:card.querySelector('.sel-mat')?.value||'',
+        group:card.dataset.category==='IMPRESSÃO 3D'?'FILAMENTOS':card.querySelector('.sel-grp')?.value||'',
+        material:card.querySelector('[data-print3d="filament"]')?.value||card.querySelector('.sel-mat')?.value||'',
         base:num(card.querySelector('.mat-val')?.value),
         qty:num(card.querySelector('.qty')?.value),
         width:card.querySelector('.larg')?.value||'',
@@ -1893,7 +1897,7 @@ function restoreItemCard(card,d){
     if(card.querySelector('.peso-mat'))card.querySelector('.peso-mat').value=d.weight||'';
     if(card.querySelector('.horas-maq'))card.querySelector('.horas-maq').value=d.hours||'';
     if(card.querySelector('.p-unit'))card.querySelector('.p-unit').value=d.unitPrice||d.base||0;
-    if(card.querySelector('.print3d-mode')){const p=d.print3d||{mode:'legacy'};for(const el of card.querySelectorAll('[data-print3d]'))if(p[el.dataset.print3d]!=null)el.value=p[el.dataset.print3d];}
+    if(card.querySelector('.print3d-mode')){const p=d.print3d||{mode:'legacy',filament:PRINT_FILAMENTS.find(f=>String(d.material).startsWith(f))||''};for(const el of card.querySelectorAll('[data-print3d]'))if(p[el.dataset.print3d]!=null)el.value=p[el.dataset.print3d];}
 }
 function loadBudget(id){
     const b=onlineBudgets.find(x=>x.id===id);
