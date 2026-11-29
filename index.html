@@ -371,7 +371,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 body.light-theme{--bg:#f5f7fa;--card:#fff;--surface:#fff;--text:#151821;--muted:#596273}
 body.light-theme .quick-action{color:var(--text)}
 @media(prefers-reduced-motion:reduce){body::before{animation:none}}
-</style></head>
+</style><style>.print3d-panel{border:1px solid var(--border);border-radius:16px;padding:14px;margin:12px 0;background:var(--card2)}.print3d-panel strong{font-size:13px;color:var(--text)}.print3d-panel p,.print3d-breakdown{font-size:12px;line-height:1.6;color:var(--muted)}.print3d-breakdown{padding:12px 0 0;border-top:1px solid var(--border);margin-top:12px}.print3d-panel label{font-size:11px}.print3d-panel .grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}</style></head>
 <body>
 
 <div id="loginScreen" class="login-screen">
@@ -1378,6 +1378,22 @@ function addServiceFromSector(){
     addRow(activeCat);
 }
 
+function print3dCost(p,grams,hours,qty,base,legacyRate){
+ if(!p || p.mode==='legacy') return {total:(grams*base+hours*legacyRate)*qty};
+ const n=v=>Math.max(0,Number(v)||0);
+ const factor=p.mode==='plate'?1:qty;
+ const time=(n(hours)+n(p.minutes)/60)*factor;
+ const material=n(grams)*factor*n(p.kg)/1000;
+ const energy=time*n(p.watts)/1000*n(p.tariff);
+ const machine=time*n(p.machine);
+ const reserve=(material+energy+machine)*n(p.risk)/100;
+ const finish=qty*(n(p.finish)+n(p.pack))+n(p.setup);
+ return {material,energy,machine,reserve,finish,total:material+energy+machine+reserve+finish,time};
+}
+function readPrint3d(card){
+ if(!card.querySelector('.print3d-mode')) return null;
+ return Object.fromEntries([...card.querySelectorAll('[data-print3d]')].map(el=>[el.dataset.print3d,el.value]));
+}
 function addRow(category=activeCat, data=null){
     if(!canEditBudgets() && !suspendAutosave) return;
     activeCat=category;
@@ -1393,11 +1409,11 @@ function addRow(category=activeCat, data=null){
 
     let detail='';
     if(is3d){
-        detail=`
-        <div class="grid-2">
-            <input type="number" step="0.01" min="0" class="modern-input peso-mat" placeholder="g / ml">
-            <input type="number" step="0.01" min="0" class="modern-input horas-maq" placeholder="Horas máquina">
-        </div>`;
+        detail=`<div class="print3d-panel"><strong>BAMBU LAB A1 · PRODUÇÃO FDM</strong><p>Copie o peso total (incluindo suportes e purga) e o tempo do Bambu Studio. Valores de energia e desgaste são estimativas editáveis.</p>
+        <div class="field-box"><label>Base dos dados do fatiador</label><select class="modern-select print3d-mode" data-print3d="mode"><option value="plate">Mesa / lote completo</option><option value="piece">Por peça</option><option value="legacy">Cálculo antigo</option></select></div>
+        <div class="grid-2"><div class="field-box"><label>Filamento total (g)</label><input type="number" min="0" step="0.01" class="modern-input peso-mat"></div><div class="field-box"><label>Horas de impressão</label><input type="number" min="0" step="0.01" class="modern-input horas-maq"></div>
+        <div class="field-box"><label>Filamento (R$/kg)</label><input type="number" min="0" step="any" class="modern-input" data-print3d="kg" value=""></div><div class="field-box"><label>Minutos adicionais</label><input type="number" min="0" step="any" class="modern-input" data-print3d="minutes" value="0"></div><div class="field-box"><label>Potência média (W)</label><input type="number" min="0" step="any" class="modern-input" data-print3d="watts" value="120"></div><div class="field-box"><label>Energia (R$/kWh)</label><input type="number" min="0" step="any" class="modern-input" data-print3d="tariff" value="1"></div><div class="field-box"><label>Desgaste / máquina (R$/h)</label><input type="number" min="0" step="any" class="modern-input" data-print3d="machine" value="2"></div><div class="field-box"><label>Reserva para falhas (%)</label><input type="number" min="0" step="any" class="modern-input" data-print3d="risk" value="10"></div><div class="field-box"><label>Acabamento por peça (R$)</label><input type="number" min="0" step="any" class="modern-input" data-print3d="finish" value="0"></div><div class="field-box"><label>Preparação do lote (R$)</label><input type="number" min="0" step="any" class="modern-input" data-print3d="setup" value="0"></div><div class="field-box"><label>Embalagem por peça (R$)</label><input type="number" min="0" step="any" class="modern-input" data-print3d="pack" value="0"></div></div>
+        <div class="print3d-breakdown" aria-live="polite"></div></div>`;
     }else if(isArea){
         detail=`
         <div class="grid-2">
@@ -1454,6 +1470,7 @@ function applyPrice(sel){
         card.querySelector('.mat-val').value=p;
         if(card.querySelector('.p-unit')) card.querySelector('.p-unit').value=p;
     }
+    if(card.querySelector('[data-print3d="kg"]')) card.querySelector('[data-print3d="kg"]').value=p===undefined?'':Number(p)*1000;
     calc();
 }
 function medidaEmMetros(v,u){return u==='cm'?num(v)/100:num(v);}
@@ -1470,7 +1487,11 @@ function calc(){
         let cost=0;
 
         if(cat==='IMPRESSÃO 3D'){
-            cost=(num(card.querySelector('.peso-mat')?.value)*base + num(card.querySelector('.horas-maq')?.value)*appConfig.machineHour)*qty;
+            const p=readPrint3d(card);
+            const b=print3dCost(p,num(card.querySelector('.peso-mat')?.value),num(card.querySelector('.horas-maq')?.value),Math.max(0,qty),base,appConfig.machineHour);
+            cost=b.total;
+            const el=card.querySelector('.print3d-breakdown');
+            if(el) el.textContent=p?.mode==='legacy'?'Cálculo original': 'Material '+money(b.material)+' · Energia '+money(b.energy)+' · Máquina '+money(b.machine)+' · Reserva '+money(b.reserve)+' · Extras '+money(b.finish)+' · Custo por peça '+money(qty>0?cost/qty:0)+' · Venda por peça '+money(qty>0?cost*(1+markup)/qty:0);
         }else if(['VISUAL (ADESIVOS/LONAS)','CHAPAS E RÍGIDOS','INSUFILM','PPF'].includes(cat)){
             const w=medidaEmMetros(card.querySelector('.larg')?.value,card.querySelector('.unit-larg')?.value||'m');
             const h=medidaEmMetros(card.querySelector('.alt')?.value,card.querySelector('.unit-alt')?.value||'m');
@@ -1528,6 +1549,7 @@ function collectClient(){
 }
 function collectItems(){
     return [...document.querySelectorAll('.item-card')].map(card=>({
+        print3d:readPrint3d(card),
         category:card.dataset.category,
         group:card.querySelector('.sel-grp')?.value||'',
         material:card.querySelector('.sel-mat')?.value||'',
@@ -1677,7 +1699,7 @@ function itemToDbPayload(i,budgetId,index){
         unit_cost:i.unitPrice!==''?num(i.unitPrice):(i.base||null),
         cost_total:i.cost,
         sale_total:i.sale,
-        details:{catalog_unit:ref.unit||null,pricing_mode:i.pricingMode||'area'},
+        details:{catalog_unit:ref.unit||null,pricing_mode:i.pricingMode||'area',print3d:i.print3d||null},
         sort_order:index
     };
 }
@@ -1693,6 +1715,7 @@ function dbBudgetToUi(db){
             material:i.item_name||'',
             base:Number(i.base_cost)||0,
             pricingMode:i.details?.pricing_mode||'area',
+            print3d:i.details?.print3d||null,
             qty:Number(i.quantity)||1,
             width:i.width??'',
             widthUnit:i.width_unit||'m',
@@ -1776,6 +1799,7 @@ async function saveBudget(showMessage=true){
     if(!items.length) return alert('Adicione pelo menos um serviço.');
     if(items.some(i=>!i.material)) return alert('Selecione o item/material em todos os serviços.');
 
+    if(items.some(i=>i.category==='IMPRESSÃO 3D' && i.print3d && i.print3d.mode!=='legacy' && (!(num(i.print3d.kg)>0)||!(num(i.weight)>0)||!(num(i.hours)+num(i.print3d.minutes)/60>0)||!Number.isInteger(i.qty)))) return alert('Impressão 3D: informe preço por kg, peso, tempo e quantidade inteira de peças.');
     if(items.some(i=>!(i.qty>0)||!(i.cost>0))) return alert('Confira quantidades, medidas e custos: todos os serviços devem ter custo positivo.');
     try{
         const clientId=await ensureOnlineClient(client);
@@ -1851,6 +1875,7 @@ function restoreItemCard(card,d){
     if(card.querySelector('.peso-mat'))card.querySelector('.peso-mat').value=d.weight||'';
     if(card.querySelector('.horas-maq'))card.querySelector('.horas-maq').value=d.hours||'';
     if(card.querySelector('.p-unit'))card.querySelector('.p-unit').value=d.unitPrice||d.base||0;
+    if(card.querySelector('.print3d-mode')){const p=d.print3d||{mode:'legacy'};for(const el of card.querySelectorAll('[data-print3d]'))if(p[el.dataset.print3d]!=null)el.value=p[el.dataset.print3d];}
 }
 function loadBudget(id){
     const b=onlineBudgets.find(x=>x.id===id);
@@ -1893,7 +1918,7 @@ function itemDetailText(i){
         const area=wM*hM;
         return `${i.width||0} ${i.widthUnit||'m'} × ${i.height||0} ${i.heightUnit||'m'} = ${area.toLocaleString('pt-BR',{minimumFractionDigits:3,maximumFractionDigits:3})} m²`;
     }
-    if(i.category==='IMPRESSÃO 3D') return `${i.weight||0} g/ml · ${i.hours||0} h máquina`;
+    if(i.category==='IMPRESSÃO 3D') return i.print3d && i.print3d.mode!=='legacy' ? `Impressão FDM · ${i.weight||0} g · ${i.hours||0} h ${i.print3d.minutes||0} min (${i.print3d.mode==='plate'?'lote':'por peça'})` : `${i.weight||0} g/ml · ${i.hours||0} h máquina`;
     return `Custo unitário ${money(i.unitPrice||i.base)}`;
 }
 
