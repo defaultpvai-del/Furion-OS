@@ -1390,7 +1390,7 @@ function print3dCost(p,grams,hours,qty,base,legacyRate){
  const finish=qty*(n(p.finish)+n(p.pack))+n(p.setup);
  return {material,energy,machine,reserve,finish,total:material+energy+machine+reserve+finish,time};
 }
-const PRINT_FILAMENTS=['PLA','PLA+','PLA Silk','PLA Matte','PLA High Speed','PETG','PETG HF','TPU','ABS','ASA','PVA','PA / Nylon','PC','PLA-CF','PETG-CF','Outro'];
+const PRINT_FILAMENTS=['PLA','PETG','ABS','TPU'];
 function filamentPrice(name){
  const saved=getStore('furion_filament_prices_v1',{});
  return saved[name]??'';
